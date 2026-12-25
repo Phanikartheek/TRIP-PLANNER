@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from evals.harness import BenchmarkHarness
 
 
@@ -98,3 +100,34 @@ def test_harness_run_benchmark_suite(tmp_path: Path):
     assert rep["status"] == "PASSED"
     assert rep["total_cases"] >= 2
     assert report_file.exists()
+
+
+@pytest.mark.parametrize(
+    ("cost", "budget", "expected"),
+    [
+        (105, 100, 100.0),
+        (106, 100, 88.0),
+        (150, 100, 0.0),
+        (0, 0, 100.0),
+        (1, 0, 0.0),
+        (None, 100, 0.0),
+        (-1, 100, 0.0),
+        ("invalid", 100, 0.0),
+        (True, 100, 0.0),
+        ("nan", 100, 0.0),
+        (100, "inf", 0.0),
+        (100, -1, 0.0),
+        ("100", None, 100.0),
+    ],
+)
+def test_budget_boundaries(cost, budget, expected):
+    trip = {} if cost is None else {"total_estimated_cost": cost}
+    metrics = BenchmarkHarness.evaluate_itinerary(trip, requested_budget=budget)
+    assert metrics["budget_compliance"] == expected
+    if expected == 0:
+        assert metrics["passed"] is False
+
+
+def test_anjuna_beach_in_wrong_city():
+    trip = {"days": [{"city": "Manali", "activities": [{"title": "Anjuna Beach"}]}]}
+    assert BenchmarkHarness.evaluate_itinerary(trip)["landmark_grounding"] == 0
