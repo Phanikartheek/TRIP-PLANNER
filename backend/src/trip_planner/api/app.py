@@ -34,7 +34,7 @@ from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 
 from trip_planner.api import db
-from trip_planner.api.metrics import metrics
+from trip_planner.api.metrics import HTTPMetricsMiddleware, metrics
 from trip_planner.api.repository import JobRepository, default_job_repository
 from trip_planner.schemas.models import (
     DestinationQuestion,
@@ -188,6 +188,9 @@ async def enforce_body_size_limit(request: Request, call_next):
             except ValueError:
                 pass
     return await call_next(request)
+
+
+app.add_middleware(HTTPMetricsMiddleware, registry=metrics)
 
 
 # In-flight duplicate request protection
@@ -1957,7 +1960,7 @@ async def get_system_metrics(request: Request):
             raise HTTPException(status_code=401, detail="Unauthorized metrics access.")
 
     summary = metrics.get_metrics_summary()
-    summary["active_jobs_db"] = job_repo.get_active_jobs_count()
+    summary["active_jobs_db"] = await asyncio.to_thread(job_repo.get_active_jobs_count)
     summary["max_concurrent_ai_jobs"] = MAX_CONCURRENT_AI_JOBS
     summary["concurrency_scope"] = "process_local_single_replica"
     return JSONResponse(summary)
