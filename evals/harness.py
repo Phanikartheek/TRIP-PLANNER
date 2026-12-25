@@ -1,8 +1,8 @@
 """
 Agent Evaluation & Benchmark Harness for AI Trip Planner.
 
-Evaluates LLM and Multi-Agent outputs against objective quality gates:
-1. Budget Compliance Score (0-100)
+The built-in suite checks fixed examples offline. It does not measure live model accuracy.
+1. Budget Compliance Score (0-100, 5% tolerance; invalid amounts score zero)
 2. Landmark-to-City Grounding Score (0-100, zero cross-city hallucinations)
 3. Temporal Completeness Score (0-100)
 4. Logistics & Transit Score (0-100)
@@ -12,7 +12,7 @@ Evaluates LLM and Multi-Agent outputs against objective quality gates:
 from __future__ import annotations
 
 import json
-import os
+import math
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,7 @@ KNOWN_LANDMARK_MAP = {
     "baga beach": "goa",
     "calangute": "goa",
     "fort aguada": "goa",
-    "anテクノ beach": "goa",
+    "anjuna beach": "goa",
     "city palace": "udaipur",
     "lake pichola": "udaipur",
     "hadimba": "manali",
@@ -50,11 +50,22 @@ class BenchmarkHarness:
         scores = {}
 
         # 1. Budget Compliance Score
-        total_cost = float(itinerary.get("total_estimated_cost") or 0.0)
-        target_budget = float(requested_budget or total_cost or 25000.0)
+        def amount(value: Any) -> float | None:
+            if isinstance(value, bool):
+                return None
+            try:
+                parsed = float(value)
+            except (TypeError, ValueError, OverflowError):
+                return None
+            return parsed if math.isfinite(parsed) and parsed >= 0 else None
 
-        if target_budget <= 0:
-            scores["budget_compliance"] = 100.0
+        total_cost = amount(itinerary.get("total_estimated_cost"))
+        target_budget = total_cost if requested_budget is None else amount(requested_budget)
+
+        if total_cost is None or target_budget is None:
+            scores["budget_compliance"] = 0.0
+        elif target_budget == 0:
+            scores["budget_compliance"] = 100.0 if total_cost == 0 else 0.0
         elif total_cost <= target_budget * 1.05:
             scores["budget_compliance"] = 100.0
         else:
@@ -112,7 +123,7 @@ class BenchmarkHarness:
             logistics_points += 40
         if itinerary.get("packing_suggestions"):
             logistics_points += 30
-        if itinerary.get("daily_budget_breakdown") or total_cost > 0:
+        if itinerary.get("daily_budget_breakdown") or (total_cost or 0) > 0:
             logistics_points += 30
         scores["logistics_integrity"] = float(logistics_points)
 
@@ -235,3 +246,4 @@ if __name__ == "__main__":
     print(f"Passed: {rep['passed_cases']}/{rep['total_cases']}")
     print(f"Saved:  {report_path}")
     print("=======================================================\n")
+    raise SystemExit(0 if rep['status'] == 'PASSED' else 1)
