@@ -160,7 +160,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentJobData = null;
 
   // Backend API Base URL Configuration (Supports FastAPI on :8000, VSCode Live Server on :5500, or file:// preview)
-  const API_BASE = (window.location.protocol === 'file:' || (window.location.port && window.location.port !== '8000'))
+  const API_BASE = (window.location.protocol === 'file:' || (['localhost', '127.0.0.1'].includes(window.location.hostname) && window.location.port === '5500'))
     ? 'http://127.0.0.1:8000'
     : '';
 
@@ -183,7 +183,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     } catch (err) {
       backendStatusBadge.className = 'backend-status-badge status-disconnected';
-      backendStatusBadge.title = `Cannot connect to backend at ${API_BASE || 'http://127.0.0.1:8000'}. Click to retry.`;
+      backendStatusBadge.title = `Cannot connect to backend at ${API_BASE || window.location.origin}. Click to retry.`;
       statusText.textContent = '🔴 Backend Offline (Click to Retry)';
     }
   }
@@ -1124,7 +1124,7 @@ document.addEventListener('DOMContentLoaded', () => {
       console.error('Plan trip error:', err);
       trackerSection.classList.remove('active');
       const msg = err.message === 'Failed to fetch'
-        ? `Could not connect to backend server. Make sure the server is running on ${API_BASE || 'http://127.0.0.1:8000'} (Try again now)`
+        ? `Could not connect to backend server. Make sure the server is running on ${API_BASE || window.location.origin} (Try again now)`
         : err.message;
       showToast(`❌ ${msg}`);
       resetAgentCards();
@@ -1210,7 +1210,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (err) {
         console.error('Revision error:', err);
         const msg = err.message === 'Failed to fetch'
-          ? `Could not connect to backend server. Make sure the server is running on ${API_BASE || 'http://127.0.0.1:8000'}`
+          ? `Could not connect to backend server. Make sure the server is running on ${API_BASE || window.location.origin}`
           : err.message;
         showToast(`❌ Revision Error: ${msg}`);
       } finally {
@@ -1344,7 +1344,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (err) {
         console.error('Q&A error:', err);
         const msg = err.message === 'Failed to fetch'
-          ? `Could not connect to backend server. Make sure the server is running on ${API_BASE || 'http://127.0.0.1:8000'}`
+          ? `Could not connect to backend server. Make sure the server is running on ${API_BASE || window.location.origin}`
           : err.message;
         showToast(`❌ Q&A Error: ${msg}`);
       } finally {

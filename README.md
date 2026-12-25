@@ -12,6 +12,10 @@ Two travelers have ₹14,000 for two days in Mysuru, starting from Bengaluru. Th
 
 The current planning API accepts domestic trips in India. Treat prices and schedules as estimates and confirm them with providers before booking.
 
+![Trip Planner dashboard running locally without a provider key](docs/images/desktop.jpg)
+
+[View the filled Bengaluru–Mysuru request](docs/images/request.jpg) · [Run the 60 offline scoring checks](docs/OFFLINE_EVALUATION.md)
+
 ## How the request moves through the system
 
 ```mermaid
@@ -37,10 +41,10 @@ flowchart LR
 
 ## Run the dashboard locally
 
-With Git, Docker Desktop in Linux container mode and Python 3.10+ installed, run these commands in Windows PowerShell. Use the preview command while this guide is under review. After merge, omit `--branch docs/portfolio-guide` to use the default branch.
+With Git, Docker Desktop in Linux container mode and Python 3.10+ installed, run these commands in Windows PowerShell.
 
 ```powershell
-git clone --branch docs/portfolio-guide https://github.com/Phanikartheek/TRIP-PLANNER.git
+git clone https://github.com/Phanikartheek/TRIP-PLANNER.git
 Set-Location TRIP-PLANNER
 docker build -t trip-planner:demo .
 docker run --rm -d --name trip-demo -p 127.0.0.1:18080:8000 trip-planner:demo
@@ -61,7 +65,7 @@ Stop the disposable demo with `docker stop trip-demo`. This removes the containe
 
 [GitHub Actions run 51865426834](https://github.com/Phanikartheek/TRIP-PLANNER/actions/runs/51865426834) recorded **176 passing tests and 17 deselected**. The [workflow](.github/workflows/ci.yml) excludes tests matching `test_crew`. The run also built the image, checked the API and frontend, restored a previous container after a deliberate startup failure, and verified six Grafana queries against Prometheus.
 
-The [offline benchmark](evals/harness.py) checks two fixed examples. Live model accuracy, end-to-end generation time and uptime remain unmeasured. A separate [evaluation proposal](https://github.com/Phanikartheek/TRIP-PLANNER/pull/2) expands coverage to 60 synthetic scoring cases.
+The [offline benchmark](evals/harness.py) checks two fixed examples. Live model accuracy, end-to-end generation time and uptime remain unmeasured. The [regression suite](evals/scenarios.py) checks 60 synthetic scoring cases separately from the two examples.
 
 ## Operational notes
 
