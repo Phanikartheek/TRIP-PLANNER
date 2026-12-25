@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,27 @@ KNOWN_LANDMARK_MAP = {
     "solang valley": "manali",
     "rohtang": "manali"
 }
+
+
+SLOTS = ("morning", "afternoon", "evening")
+
+
+def normalized_days(days):
+    """Adapt API day slots and legacy activity lists without mutating the response."""
+    for day in days if isinstance(days, list) else []:
+        if not isinstance(day, dict):
+            yield {}
+            continue
+        if any(slot in day for slot in SLOTS):
+            activities = [
+                {"title": day[slot], "time_of_day": slot}
+                for slot in SLOTS
+                if isinstance(day.get(slot), str) and day[slot].strip()
+            ]
+        else:
+            raw = day.get("activities")
+            activities = [a for a in raw if isinstance(a, dict)] if isinstance(raw, list) else []
+        yield {**day, "activities": activities}
 
 
 class BenchmarkHarness:
@@ -78,7 +100,7 @@ class BenchmarkHarness:
         total_landmarks_checked = 0
 
         city_target = (expected_city or str(itinerary.get("destination_city", ""))).lower().strip()
-        days = itinerary.get("days", [])
+        days = list(normalized_days(itinerary.get("days")))
         if isinstance(days, list):
             for day in days:
                 if not isinstance(day, dict):
@@ -92,7 +114,7 @@ class BenchmarkHarness:
                             if landmark in act_text:
                                 total_landmarks_checked += 1
                                 # If landmark is associated with a specific city, check it doesn't contradict day_city
-                                if true_city not in day_city and day_city not in true_city:
+                                if not re.search(r"\b" + re.escape(true_city) + r"\b", day_city):
                                     grounding_violations += 1
 
         if total_landmarks_checked == 0 or grounding_violations == 0:
@@ -108,10 +130,16 @@ class BenchmarkHarness:
             for day in days:
                 if isinstance(day, dict):
                     acts = day.get("activities", [])
-                    has_morning = any("morning" in str(a.get("time_of_day", "")).lower() or "am" in str(a.get("time", "")).lower() for a in acts if isinstance(a, dict))
-                    has_afternoon = any("afternoon" in str(a.get("time_of_day", "")).lower() or "pm" in str(a.get("time", "")).lower() for a in acts if isinstance(a, dict))
-                    has_evening = any("evening" in str(a.get("time_of_day", "")).lower() or "pm" in str(a.get("time", "")).lower() for a in acts if isinstance(a, dict))
-                    if len(acts) >= 3 or (has_morning and (has_afternoon or has_evening)):
+                    if any(slot in day for slot in SLOTS):
+                        complete = len(acts) == len(SLOTS)
+                    else:
+                        # Preserve the legacy benchmark's two-period convention.
+                        periods = {str(a.get("time_of_day", "")).lower() for a in acts}
+                        times = [str(a.get("time", "")).lower() for a in acts]
+                        early = "morning" in periods or any("am" in t for t in times)
+                        late = bool(periods & {"afternoon", "evening"}) or any("pm" in t for t in times)
+                        complete = len(acts) >= 3 or (early and late)
+                    if complete:
                         complete_days += 1
             scores["temporal_completeness"] = round((complete_days / total_days) * 100.0, 1)
         else:
@@ -135,7 +163,7 @@ class BenchmarkHarness:
             (scores["logistics_integrity"] * 0.15)
         )
         scores["overall_quality_score"] = round(composite, 1)
-        scores["passed"] = bool(scores["overall_quality_score"] >= 80.0)
+        scores["passed"] = bool(scores["overall_quality_score"] >= 80.0 and grounding_violations == 0)
 
         return scores
 
