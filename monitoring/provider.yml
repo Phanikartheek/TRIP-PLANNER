@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: Trip Planner
+    type: file
+    options:
+      path: /var/lib/trip

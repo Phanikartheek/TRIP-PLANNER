@@ -6,7 +6,10 @@ provider rate limits, and job lifecycles without leaking secrets or PII.
 
 import threading
 import time
+from collections import deque
 from typing import Any
+
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 
 class MetricsRegistry:
@@ -23,7 +26,10 @@ class MetricsRegistry:
         self._retries_total: int = 0
         self._expired_jobs: int = 0
         self._active_jobs: int = 0
-        self._generation_durations: list[float] = []
+        self._generation_durations: deque[float] = deque(maxlen=1000)
+        self._http_ms: deque[float] = deque(maxlen=1000)
+        self._http_counts: dict[str, int] = {}
+        self._http_exceptions = 0
         self._start_time: float = time.time()
 
     def record_request(self) -> None:
@@ -34,8 +40,13 @@ class MetricsRegistry:
         with self._lock:
             self._successful_generations += 1
             self._generation_durations.append(round(duration_sec, 2))
-            if len(self._generation_durations) > 1000:
-                self._generation_durations = self._generation_durations[-1000:]
+
+    def record_http(self, status: int, elapsed_ms: float, failed: bool) -> None:
+        bucket = f"{status // 100}xx" if 100 <= status < 600 else "incomplete"
+        with self._lock:
+            self._http_ms.append(elapsed_ms)
+            self._http_counts[bucket] = self._http_counts.get(bucket, 0) + 1
+            self._http_exceptions += int(failed)
 
     def record_generation_failure(self, category: str = "general") -> None:
         with self._lock:
@@ -100,15 +111,11 @@ class MetricsRegistry:
 
     def get_metrics_summary(self) -> dict[str, Any]:
         with self._lock:
-            durations = sorted(self._generation_durations)
-            dur_count = len(durations)
-            avg_dur = round(sum(durations) / dur_count, 2) if dur_count > 0 else 0.0
-
-            p50 = self._calculate_percentile(durations, 0.50)
-            p95 = self._calculate_percentile(durations, 0.95)
-            p99 = self._calculate_percentile(durations, 0.99)
-
-            return {
+            durations = list(self._generation_durations)
+            http = list(self._http_ms)
+            summary = {
+                "http_status_counts": dict(self._http_counts),
+                "http_exceptions": self._http_exceptions,
                 "uptime_seconds": round(time.time() - self._start_time, 1),
                 "total_requests": self._total_requests,
                 "successful_generations": self._successful_generations,
@@ -122,16 +129,40 @@ class MetricsRegistry:
                 "fallbacks_by_transition": dict(self._fallbacks_by_transition),
                 "validation_failures": self._validation_failures,
                 "retries_total": self._retries_total,
-                "latency_samples": dur_count,
-                "generation_latency_seconds": {
-                    "avg": avg_dur,
-                    "p50": p50,
-                    "p95": p95,
-                    "p99": p99,
-                    "min": durations[0] if dur_count > 0 else 0.0,
-                    "max": durations[-1] if dur_count > 0 else 0.0,
-                },
             }
+
+        # Sort snapshots after releasing the writer lock.
+        for samples, key, count_key in (
+            (durations, "generation_latency_seconds", "latency_samples"),
+            (http, "http_latency_ms", "http_latency_samples"),
+        ):
+            samples.sort()
+            summary[count_key] = len(samples)
+            summary[key] = {
+                "avg": round(sum(samples) / len(samples), 2) if samples else 0.0,
+                "p50": self._calculate_percentile(samples, 0.50),
+                "p95": self._calculate_percentile(samples, 0.95),
+                "p99": self._calculate_percentile(samples, 0.99),
+                "min": round(samples[0], 2) if samples else 0.0,
+                "max": round(samples[-1], 2) if samples else 0.0,
+            }
+        return summary
+
+    def prometheus_text(self) -> str:
+        """Export fixed labels only. Scraping never queries the jobs database."""
+        data = self.get_metrics_summary()
+        lines = ["# TYPE trip_http_requests_total counter"]
+        for group in ("1xx", "2xx", "3xx", "4xx", "5xx", "incomplete"):
+            count = data["http_status_counts"].get(group, 0)
+            lines.append(f'trip_http_requests_total{{status_class="{group}"}} {count}')
+        for key in ("http_exceptions", "successful_generations", "failed_generations"):
+            lines.extend([f"# TYPE trip_{key}_total counter", f"trip_{key}_total {data[key]}"])
+        lines.extend(["# TYPE trip_active_jobs gauge", f"trip_active_jobs {data['active_jobs']}"])
+        lines.append("# TYPE trip_http_latency_milliseconds gauge")
+        for stat in ("p50", "p95", "p99"):
+            value = data["http_latency_ms"][stat]
+            lines.append(f'trip_http_latency_milliseconds{{stat="{stat}"}} {value}')
+        return "\n".join(lines) + "\n"
 
     def reset(self) -> None:
         with self._lock:
@@ -147,8 +178,48 @@ class MetricsRegistry:
             self._expired_jobs = 0
             self._active_jobs = 0
             self._generation_durations.clear()
+            self._http_ms.clear()
+            self._http_counts.clear()
+            self._http_exceptions = 0
             self._start_time = time.time()
 
 
 # Global shared metrics registry instance
 metrics = MetricsRegistry()
+
+
+class HTTPMetricsMiddleware:
+    """Measure through final HTTP body delivery. Never retain paths or payloads."""
+
+    def __init__(self, app: ASGIApp, registry: MetricsRegistry) -> None:
+        self.app = app
+        self.registry = registry
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"] == "/api/metrics":
+            await self.app(scope, receive, send)
+            return
+
+        start = time.perf_counter()
+        status = 0
+        end = None
+        failed = False
+
+        async def observe(message: Message) -> None:
+            nonlocal status, end
+            await send(message)
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            elif message["type"] == "http.response.body" and not message.get("more_body"):
+                end = time.perf_counter()
+
+        try:
+            await self.app(scope, receive, observe)
+        except Exception:
+            failed = True
+            raise
+        finally:
+            if end is None:
+                end = time.perf_counter()
+                status = 500 if failed and not status else 0
+            self.registry.record_http(status, (end - start) * 1000, failed)
