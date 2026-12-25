@@ -49,3 +49,21 @@ jobs:
       - name: Build and smoke-test the deployment image
         timeout-minutes: 15
         run: bash scripts/check-image.sh
+
+      - name: Verify local release and automatic rollback
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'python scripts/local_release.py clean' EXIT
+          python scripts/local_release.py deploy "trip-planner:$GITHUB_SHA"
+          original=$(docker inspect -f '{{.Id}}' trip-planner-lab)
+          printf 'FROM trip-planner:%s\nCMD ["python","-c","raise SystemExit(1)"]\n' "$GITHUB_SHA" | docker build -t trip-planner:broken -
+          if python scripts/local_release.py deploy trip-planner:broken > drill.log 2>&1; then
+            echo 'Expected failing release to be rejected'
+            exit 1
+          fi
+          cat drill.log
+          grep -F 'Previous release restored' drill.log
+          test "$original" = "$(docker inspect -f '{{.Id}}' trip-planner-lab)"
+          curl -fsS http://127.0.0.1:18080/api/health
