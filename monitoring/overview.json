@@ -1,0 +1,202 @@
+{
+  "uid": "trip-overview",
+  "title": "Trip Planner | Local monitoring",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "API scrape health",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trip-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"trip-planner\"}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trip-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Active AI jobs",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trip-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "trip_active_jobs",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trip-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "HTTP requests by status",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trip-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(trip_http_requests_total[1m])",
+          "legendFormat": "{{status_class}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trip-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "HTTP latency · last 1,000 requests",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trip-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "trip_http_latency_milliseconds",
+          "legendFormat": "{{stat}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trip-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Unhandled exceptions · last 5 min",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trip-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(trip_http_exceptions_total[5m])",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trip-prom"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "AI generations since startup",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "trip-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{__name__=~\"trip_(successful|failed)_generations_total\"}",
+          "legendFormat": "{{__name__}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "trip-prom"
+          }
+        }
+      ]
+    }
+  ]
+}

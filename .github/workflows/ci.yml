@@ -67,3 +67,14 @@ jobs:
           grep -F 'Previous release restored' drill.log
           test "$original" = "$(docker inspect -f '{{.Id}}' trip-planner-lab)"
           curl -fsS http://127.0.0.1:18080/api/health
+
+      - name: Exercise Prometheus and the Grafana dashboard
+        shell: bash
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          export TRIP_TAG="$GITHUB_SHA" LAB_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          export COMPOSE_FILE=compose.monitoring.yml
+          trap 'docker compose down -v' EXIT
+          docker compose up -d --no-build
+          python scripts/verify_monitoring.py || { docker compose ps; docker compose logs --tail 15; exit 1; }
